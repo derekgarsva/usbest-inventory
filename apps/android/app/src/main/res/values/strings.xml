@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">UCBS Inventory</string>
+    <string name="action_sell">Vender</string>
+    <string name="action_stock">Recibir Stock</string>
+    <string name="action_damage">Dañado / Pérdida</string>
+    <string name="action_settings">Ajustes</string>
+</resources>
