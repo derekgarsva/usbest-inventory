@@ -9,7 +9,22 @@ import './index.css';
      atómica sobre el estado: si una línea no tiene stock, no descuenta nada.
    ============================================================ */
 
-type Variant = { id: string; label: string; talla?: string; color?: string; stock: number; price?: number };
+export type Channel = { id: string; name: string; color: string; active: boolean };
+export type ThemePref = 'light' | 'dark' | 'system';
+
+const DEFAULT_CHANNELS: Channel[] = [
+  { id: 'local', name: 'Tienda física', color: '#171717', active: true },
+  { id: 'instagram', name: 'Instagram', color: '#e1306c', active: true },
+  { id: 'whatsapp', name: 'WhatsApp', color: '#25d366', active: true },
+  { id: 'online', name: 'Tienda online', color: '#2563eb', active: false },
+];
+
+function resolveTheme(pref: ThemePref): 'light' | 'dark' {
+  if (pref === 'system') return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return pref;
+}
+
+type Variant = { id: string; label: string; talla?: string; color?: string; stock: number; price?: number; imageUrl?: string };
 type Product = {
   id: string; spu: string; name: string; category: string;
   price: number; cost: number; stock: number; minStock: number;
@@ -27,7 +42,11 @@ type Movement = {
   qtyChange: number; reason?: string; refId?: string; createdAt: string; synced: boolean;
 };
 type CartLine = { productId: string; variantId?: string; qty: number };
-type State = { storeName: string; user: string; products: Product[]; sales: Sale[]; movements: Movement[]; seq: number };
+type State = {
+  storeName: string; user: string; userEmail: string;
+  products: Product[]; sales: Sale[]; movements: Movement[];
+  channels: Channel[]; theme: ThemePref; seq: number;
+};
 
 const KEY = 'ubi_state_v1';
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -56,13 +75,25 @@ function seed(): State {
     id: uid(), spu: makeSpu(), name: 'Gorra', category: 'Accesorios', price: 12, cost: 6, stock: 10, minStock: 2,
     variants: [], active: true, createdAt: new Date().toISOString(),
   };
-  return { storeName: 'JACOB&CO', user: 'Dueño', products: [camisa, gorra], sales: [], movements: [], seq: 1 };
+  return {
+    storeName: 'JACOB&CO', user: 'Derek', userEmail: 'derek@usebestwebsite.com',
+    products: [camisa, gorra], sales: [], movements: [],
+    channels: DEFAULT_CHANNELS, theme: 'light', seq: 1,
+  };
 }
 
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as State;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<State>;
+      return {
+        ...seed(),
+        ...parsed,
+        channels: Array.isArray(parsed.channels) && parsed.channels.length ? parsed.channels : DEFAULT_CHANNELS,
+        theme: parsed.theme ?? 'light',
+      } as State;
+    }
   } catch { /* datos corruptos: semilla limpia */ }
   return seed();
 }
@@ -88,6 +119,10 @@ export default function App() {
   const [notice, setNotice] = useState('');
 
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(state)); }, [state]);
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', resolveTheme(state.theme));
+  }, [state.theme]);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const pending = state.sales.filter((s) => !s.synced).length + state.movements.filter((m) => !m.synced).length;
   const flash = (msg: string) => { setNotice(msg); setError(''); };
@@ -116,6 +151,35 @@ export default function App() {
           {pending ? `${pending} pendiente${pending > 1 ? 's' : ''} de sincronizar` : 'Todo sincronizado'}
         </span>
         <button className="btn secondary" onClick={syncNow} disabled={!pending}>Sincronizar</button>
+        <div className="user-wrap">
+          <button type="button" className="user-trigger" aria-label="Menú de usuario" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen((o) => !o)}>
+            <span className="user-avatar">UB</span>
+            <span className="user-id"><strong>{state.user}</strong><small>{state.userEmail}</small></span>
+            <span className="user-caret">▾</span>
+          </button>
+          {userMenuOpen && (
+            <div className="user-menu" role="menu">
+              <div className="user-menu-head">
+                <span className="user-avatar">UB</span>
+                <div><strong>{state.user}</strong><small>{state.userEmail}</small></div>
+              </div>
+              <div className="user-menu-section">
+                <p className="user-menu-label">Tema</p>
+                <div className="theme-switch" role="radiogroup" aria-label="Tema">
+                  {([['light', 'Claro', '☀'], ['dark', 'Oscuro', '☾'], ['system', 'Sistema', '▣']] as [ThemePref, string, string][]).map(([v, label, icon]) => (
+                    <button key={v} type="button" role="radio" aria-checked={state.theme === v}
+                      className={state.theme === v ? 'on' : ''}
+                      onClick={() => setState((s) => ({ ...s, theme: v }))}>
+                      <span>{icon}</span> {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button type="button" className="user-menu-item" role="menuitem" onClick={() => { setUserMenuOpen(false); setView('ajustes'); }}>Ajustes y canales de venta</button>
+              <button type="button" className="user-menu-item" role="menuitem" onClick={() => { setUserMenuOpen(false); window.location.href = '/desktop.html'; }}>Vista escritorio</button>
+            </div>
+          )}
+        </div>
       </header>
 
       <main className="wrap">
@@ -135,6 +199,30 @@ export default function App() {
             <label>Usuario en caja
               <input className="input" value={state.user} onChange={(e) => setState((s) => ({ ...s, user: e.target.value }))} />
             </label>
+            <label>Correo del usuario
+              <input className="input" type="email" value={state.userEmail} onChange={(e) => setState((s) => ({ ...s, userEmail: e.target.value }))} />
+            </label>
+
+            <div className="channels-block">
+              <h3>Canales de venta</h3>
+              <p className="muted">Personaliza los canales por los que vendes. Aparecen en la vista escritorio y en el panel.</p>
+              {state.channels.map((ch) => (
+                <div className="channel-row" key={ch.id}>
+                  <input type="checkbox" checked={ch.active} aria-label={`Activar ${ch.name}`}
+                    onChange={(e) => setState((s) => ({ ...s, channels: s.channels.map((c) => (c.id === ch.id ? { ...c, active: e.target.checked } : c)) }))} />
+                  <input type="color" value={ch.color} aria-label={`Color de ${ch.name}`}
+                    onChange={(e) => setState((s) => ({ ...s, channels: s.channels.map((c) => (c.id === ch.id ? { ...c, color: e.target.value } : c)) }))} />
+                  <input className="input" value={ch.name} aria-label="Nombre del canal"
+                    onChange={(e) => setState((s) => ({ ...s, channels: s.channels.map((c) => (c.id === ch.id ? { ...c, name: e.target.value } : c)) }))} />
+                  <button type="button" className="btn danger" onClick={() => setState((s) => ({ ...s, channels: s.channels.filter((c) => c.id !== ch.id) }))}>Quitar</button>
+                </div>
+              ))}
+              <button type="button" className="btn secondary" onClick={() => setState((s) => ({
+                ...s,
+                channels: [...s.channels, { id: uid(), name: 'Nuevo canal', color: '#171717', active: true }],
+              }))}>+ Añadir canal</button>
+            </div>
+
             <p className="muted">Los datos viven en este dispositivo (local-first). La sincronización con la nube se marca con el botón “Sincronizar”.</p>
             <button className="btn danger" onClick={() => { setState(seed()); flash('Datos de ejemplo restablecidos.'); }}>
               Restablecer datos de ejemplo
