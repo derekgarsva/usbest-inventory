@@ -111,6 +111,7 @@ export default function App() {
             <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{label}</button>
           ))}
         </nav>
+        <a href="/desktop.html" className="badge" style={{ textDecoration: 'none' }}>Vista escritorio →</a>
         <span className={`badge ${pending ? 'warn' : ''}`}>
           {pending ? `${pending} pendiente${pending > 1 ? 's' : ''} de sincronizar` : 'Todo sincronizado'}
         </span>
