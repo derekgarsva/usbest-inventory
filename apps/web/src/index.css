@@ -44,6 +44,19 @@ th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--border)}
 .qty{display:flex;align-items:center;gap:6px}
 .qty button{width:26px;height:26px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text)}
 h2{margin:0 0 4px;font-size:22px}h3{margin:0 0 10px}
+/* Móvil */
+@media (max-width: 720px) {
+  .topbar { padding: 10px 12px; gap: 8px; }
+  .brand { font-size: 14px; }
+  .nav { order: 3; flex: 1 1 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .nav button { flex: 0 0 auto; padding: 6px 12px; font-size: 12px; }
+  .badge { margin-left: 0; font-size: 11px; padding: 5px 9px; }
+  .wrap { padding: 14px 12px 50px; }
+  .card { padding: 14px; }
+  .channel-row { flex-wrap: wrap; }
+  .channel-row .input { flex: 1 1 140px; }
+  .row > .btn, .row > .input { flex: 1 1 auto; }
+}
 /* User menu */
 .user-wrap{position:relative;margin-left:8px}
 .user-trigger{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px 10px 4px 4px}
