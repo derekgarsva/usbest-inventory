@@ -188,6 +188,44 @@ function Dashboard({ state, go }: { state: State; go: (v: View) => void }) {
   );
 }
 
+type Suggestion = { product: Product; variant?: Variant; score: number };
+
+/** Firma visual simple (cuadrícula de color 4x4 en espacio RGB). 100% local/offline. */
+function colorSignature(img: CanvasImageSource, w: number, h: number): number[] {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return [];
+  ctx.drawImage(img, 0, 0, 16, 16);
+  const data = ctx.getImageData(0, 0, 16, 16).data;
+  const cells = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const i = (y * 16 + x) * 4;
+      const cell = cells[Math.floor(y / 4) * 4 + Math.floor(x / 4)];
+      cell[0] += data[i]; cell[1] += data[i + 1]; cell[2] += data[i + 2]; cell[3]++;
+    }
+  }
+  return cells.flatMap(([r, g, b, n]) => [r / n, g / n, b / n]);
+}
+
+function similarity(a: number[], b: number[]): number {
+  if (!a.length || !b.length || a.length !== b.length) return 0;
+  let dist = 0;
+  for (let i = 0; i < a.length; i++) dist += Math.abs(a[i] - b[i]);
+  // 0..1; distancia media por canal 0..255
+  return Math.max(0, 1 - dist / (a.length * 120));
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
 function Vender({ state, setState, flash, fail }: {
   state: State; setState: React.Dispatch<React.SetStateAction<State>>;
   flash: (m: string) => void; fail: (m: string) => void;
@@ -200,7 +238,11 @@ function Vender({ state, setState, flash, fail }: {
   const [reference, setReference] = useState('');
   const [customer, setCustomer] = useState('');
   const [scanMsg, setScanMsg] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
+  const [capturedFrame, setCapturedFrame] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const categories = ['Todas', ...Array.from(new Set(state.products.map((p) => p.category)))];
   const tallas = ['Todas', ...Array.from(new Set(state.products.flatMap((p) => p.variants.map((v) => v.talla).filter(Boolean) as string[])))];
@@ -226,31 +268,56 @@ function Vender({ state, setState, flash, fail }: {
     setScanMsg((m) => (p.variants.length <= 1 ? `Agregado: ${p.name}` : m));
   };
 
-  const startScan = async () => {
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraOpen(false);
+  };
+
+  const openCamera = async () => {
     setScanMsg('Abriendo cámara…');
     try {
-      const detector = new ((window as unknown as { BarcodeDetector: new (o: object) => { detect: (el: HTMLElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector)({ formats: ['qr_code', 'code_128', 'ean_13'] });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      const video = videoRef.current;
-      if (!video) return;
-      video.srcObject = stream;
-      await video.play();
-      const tick = async () => {
-        try {
-          const codes = await detector.detect(video);
-          if (codes.length > 0) {
-            addBySpu(codes[0].rawValue);
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-        } catch { /* sigue intentando */ }
-        window.setTimeout(tick, 400);
-      };
-      void tick();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      setScanMsg('Apunta al producto y pulsa «Identificar producto».');
+      window.setTimeout(() => {
+        const video = videoRef.current;
+        if (video) { video.srcObject = stream; void video.play().catch(() => {}); }
+      }, 50);
     } catch {
-      setScanMsg('Cámara no disponible en este dispositivo/navegador. Escribe el código SPU a mano.');
+      setScanMsg('Cámara no disponible en este dispositivo/navegador. Puedes buscar por nombre o SPU.');
     }
   };
+
+  const identify = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return fail('La cámara todavía no está lista.');
+    const c = document.createElement('canvas');
+    c.width = 160; c.height = Math.round((160 * video.videoHeight) / video.videoWidth);
+    c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height);
+    setCapturedFrame(c.toDataURL('image/jpeg', 0.5));
+    const target = colorSignature(c, c.width, c.height);
+
+    const withStock = state.products.filter((p) => p.active && totalStock(p) > 0);
+    const ranked: Suggestion[] = [];
+    for (const p of withStock) {
+      let score = 0;
+      if (p.imageUrl) {
+        try {
+          const img = await loadImage(p.imageUrl);
+          score = similarity(target, colorSignature(img, img.naturalWidth, img.naturalHeight));
+        } catch { score = 0; }
+      }
+      const variantes = p.variants.length ? p.variants.filter((v) => v.stock > 0) : [undefined];
+      for (const v of variantes) ranked.push({ product: p, variant: v, score });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    setSuggestions(ranked.slice(0, 8));
+    stopCamera();
+  };
+
+  const closeSuggestions = () => { setSuggestions(null); setCapturedFrame(null); };
 
   const cartDetailed = cart.map((l) => {
     const p = state.products.find((x) => x.id === l.productId)!;
@@ -298,14 +365,59 @@ function Vender({ state, setState, flash, fail }: {
 
   return (
     <div className="grid" style={{ gap: 16 }}>
-      <div><h2>Vender</h2><p className="muted">Busca o escanea por código SPU, elige talla/color y cobra. El stock se descuenta al cobrar.</p></div>
+      <div><h2>Vender</h2><p className="muted">Apunta la cámara al producto y elige la coincidencia correcta según el stock. El inventario se descuenta al cobrar.</p></div>
 
       <div className="card row">
-        <input className="input" style={{ maxWidth: 220 }} placeholder="Código SPU (UBI-XXXXX)" onKeyDown={(e) => { if (e.key === 'Enter') addBySpu((e.target as HTMLInputElement).value); }} />
-        <button className="btn secondary" onClick={startScan}>Escanear con cámara</button>
-        <video ref={videoRef} style={{ display: 'none' }} playsInline />
+        <button className="btn" onClick={() => void openCamera()}>Abrir cámara e identificar</button>
+        <input className="input" style={{ maxWidth: 220 }} placeholder="O escribe código SPU (UBI-XXXXX)" onKeyDown={(e) => { if (e.key === 'Enter') addBySpu((e.target as HTMLInputElement).value); }} />
         {scanMsg && <span className="muted">{scanMsg}</span>}
       </div>
+
+      {cameraOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h3>Identificar producto</h3>
+              <button className="btn secondary" onClick={stopCamera}>Cerrar</button>
+            </div>
+            <video ref={videoRef} playsInline muted className="cam-video" />
+            <p className="muted">Apunta la cámara al producto y captura. Siempre confirmas tú antes de agregarlo.</p>
+            <button className="btn" onClick={() => void identify()}>Identificar producto</button>
+          </div>
+        </div>
+      )}
+      {suggestions && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h3>¿Cuál es el producto?</h3>
+              <button className="btn secondary" onClick={closeSuggestions}>Cerrar</button>
+            </div>
+            <p className="muted">Elige la opción correcta. Solo mostramos productos con stock disponible.</p>
+            {capturedFrame && <img src={capturedFrame} alt="Foto capturada" className="capture-thumb" />}
+            <div className="carousel">
+              {suggestions.map((s, i) => (
+                <div className="carousel-card" key={`${s.product.id}-${s.variant?.id ?? 'base'}`}>
+                  {s.product.imageUrl
+                    ? <img src={s.product.imageUrl} alt={s.product.name} className="sug-img" />
+                    : <div className="sug-nofoto">SIN FOTO</div>}
+                  <p className="sug-name">{s.product.name}</p>
+                  <p className="muted">{s.variant ? s.variant.label : 'Sin variante'} · {s.product.spu}</p>
+                  <p className="muted">Quedan <strong>{s.variant ? s.variant.stock : s.product.stock}</strong> · {money(linePrice(s.product, s.variant?.id))}</p>
+                  {s.product.imageUrl && <p className="muted">Similitud visual: {Math.round(s.score * 100)}%</p>}
+                  <button className="btn" onClick={() => {
+                    addToCart(s.product.id, s.variant?.id);
+                    closeSuggestions();
+                    flash(`Agregado: ${lineName(s.product, s.variant?.id)}`);
+                  }}>
+                    Agregar al carrito {i === 0 && s.product.imageUrl ? '★' : ''}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="row">
         <input className="input" style={{ maxWidth: 260 }} placeholder="Buscar producto…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -373,8 +485,25 @@ function Productos({ state, setState, flash, fail }: {
   state: State; setState: React.Dispatch<React.SetStateAction<State>>;
   flash: (m: string) => void; fail: (m: string) => void;
 }) {
-  const [form, setForm] = useState({ name: '', category: 'General', price: '', cost: '', stock: '0', talla: '', color: '', minStock: '2' });
+  const [form, setForm] = useState({ name: '', category: 'General', price: '', cost: '', stock: '0', talla: '', color: '', minStock: '2', imageUrl: '' });
   const [adjust, setAdjust] = useState<Record<string, string>>({});
+
+  const subirFoto = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        const scale = Math.min(1, 360 / Math.max(img.width, img.height));
+        c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+        c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+        setForm((f) => ({ ...f, imageUrl: c.toDataURL('image/jpeg', 0.7) }));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const crear = () => {
     if (!form.name.trim()) return fail('El nombre del producto es obligatorio.');
@@ -392,9 +521,10 @@ function Productos({ state, setState, flash, fail }: {
       price, cost: Number(form.cost) || 0, stock: hasVariant ? 0 : stock,
       minStock: Math.max(0, parseInt(form.minStock || '0', 10) || 0),
       variants: variant ? [variant] : [], active: true, createdAt: new Date().toISOString(),
+      imageUrl: form.imageUrl || undefined,
     };
     setState((s) => ({ ...s, products: [...s.products, p] }));
-    setForm({ name: '', category: 'General', price: '', cost: '', stock: '0', talla: '', color: '', minStock: '2' });
+    setForm({ name: '', category: 'General', price: '', cost: '', stock: '0', talla: '', color: '', minStock: '2', imageUrl: '' });
     flash(`Producto creado con código ${p.spu}.`);
   };
 
@@ -437,7 +567,11 @@ function Productos({ state, setState, flash, fail }: {
           <label>Talla (opcional)<input className="input" placeholder="L, M, 42…" value={form.talla} onChange={(e) => setForm({ ...form, talla: e.target.value })} /></label>
           <label>Color (opcional)<input className="input" placeholder="Azul, Negro…" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} /></label>
           <label>Alerta stock bajo<input className="input" type="number" min="0" value={form.minStock} onChange={(e) => setForm({ ...form, minStock: e.target.value })} /></label>
+          <label>Foto de referencia (para la cámara)
+            <input className="input" type="file" accept="image/*" capture="environment" onChange={(e) => subirFoto(e.target.files?.[0])} />
+          </label>
         </div>
+        {form.imageUrl && <img src={form.imageUrl} alt="Referencia" style={{ width: 90, height: 90, objectFit: 'cover', borderRadius: 10, marginTop: 10 }} />}
         <button className="btn" style={{ marginTop: 12 }} onClick={crear}>Crear producto</button>
       </section>
 
