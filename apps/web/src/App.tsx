@@ -45,7 +45,7 @@ type CartLine = { productId: string; variantId?: string; qty: number };
 type State = {
   storeName: string; user: string; userEmail: string;
   products: Product[]; sales: Sale[]; movements: Movement[];
-  channels: Channel[]; theme: ThemePref; seq: number;
+  channels: Channel[]; theme: ThemePref; globalMinStock: number; seq: number;
 };
 
 const KEY = 'ubi_state_v1';
@@ -78,7 +78,7 @@ function seed(): State {
   return {
     storeName: 'JACOB&CO', user: 'Derek', userEmail: 'derek@usebestwebsite.com',
     products: [camisa, gorra], sales: [], movements: [],
-    channels: DEFAULT_CHANNELS, theme: 'light', seq: 1,
+    channels: DEFAULT_CHANNELS, theme: 'light', globalMinStock: 3, seq: 1,
   };
 }
 
@@ -92,6 +92,7 @@ function load(): State {
         ...parsed,
         channels: Array.isArray(parsed.channels) && parsed.channels.length ? parsed.channels : DEFAULT_CHANNELS,
         theme: parsed.theme ?? 'light',
+        globalMinStock: parsed.globalMinStock ?? 3,
       } as State;
     }
   } catch { /* datos corruptos: semilla limpia */ }
@@ -204,6 +205,16 @@ export default function App() {
             </label>
 
             <div className="channels-block">
+              <h3>Mínimo de stock bajo</h3>
+              <p className="muted">Umbral general para alertas de stock bajo. Puedes fijar un valor distinto en cada producto.</p>
+              <div className="channel-row">
+                <input className="input" type="number" min="0" style={{ maxWidth: 120 }} value={state.globalMinStock}
+                  onChange={(e) => setState((s) => ({ ...s, globalMinStock: Math.max(0, parseInt(e.target.value || '0', 10)) }))} />
+                <span className="muted">unidades o menos = stock bajo</span>
+              </div>
+            </div>
+
+            <div className="channels-block">
               <h3>Canales de venta</h3>
               <p className="muted">Personaliza los canales por los que vendes. Aparecen en la vista escritorio y en el panel.</p>
               {state.channels.map((ch) => (
@@ -237,7 +248,7 @@ export default function App() {
 function Dashboard({ state, go }: { state: State; go: (v: View) => void }) {
   const hoy = state.sales.filter((s) => s.createdAt.slice(0, 10) === today());
   const ventasHoy = hoy.reduce((a, s) => a + s.total, 0);
-  const bajo = state.products.filter((p) => totalStock(p) <= p.minStock);
+  const bajo = state.products.filter((p) => totalStock(p) <= (p.minStock >= 0 ? p.minStock : state.globalMinStock));
   const top = [...state.sales.flatMap((s) => s.items)].reduce<Record<string, number>>((acc, it) => {
     acc[it.name] = (acc[it.name] ?? 0) + it.qty; return acc;
   }, {});

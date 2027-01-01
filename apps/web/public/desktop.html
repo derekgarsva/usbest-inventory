@@ -1667,11 +1667,21 @@
         </div>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="avatar">UB</div>
-        <div class="profile-info">
-          <div class="profile-name">Derek</div>
-          <div class="profile-email">derek@usebestwebsite.com</div>
+      <div class="sidebar-footer user-menu-wrap" id="userMenuWrap">
+        <button type="button" class="sidebar-footer" id="userMenuBtn" style="border:none;background:none;width:100%;cursor:pointer;text-align:left;display:flex;gap:10px;align-items:center;padding:0;color:inherit;">
+          <div class="avatar">UB</div>
+          <div class="profile-info">
+            <div class="profile-name">Derek</div>
+            <div class="profile-email">derek@usebestwebsite.com</div>
+          </div>
+          <span style="margin-left:auto;font-size:11px;color:var(--text-muted)">▴</span>
+        </button>
+        <div class="user-menu-popover" id="userMenuPopover" style="display:none;">
+          <div class="user-menu-head"><strong>Derek</strong><small>derek@usebestwebsite.com</small></div>
+          <button type="button" class="pop-item" id="themeToggleBtn">☀ Modo claro</button>
+          <button type="button" class="pop-item" id="editChannelsBtn">✎ Canales de venta</button>
+          <button type="button" class="pop-item" id="editMinStockBtn">⚠ Mínimo de stock</button>
+          <a href="/" class="pop-item" style="display:block;text-decoration:none;color:inherit">📷 Caja con cámara</a>
         </div>
       </div>
     </aside>
@@ -1799,6 +1809,14 @@
         <button class="page-arrow" id="closeChannelEditor" aria-label="Cerrar">✕</button>
       </div>
       <div class="channel-editor" id="channelEditorBody"></div>
+    </aside>
+
+    <aside class="inspector hidden" id="minStockDrawer" style="right:auto;left:230px;">
+      <div class="insp-header">
+        <h3 style="margin:0;font-size:14px;">Mínimo de stock bajo</h3>
+        <button class="page-arrow" id="closeMinStock" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="channel-editor" id="minStockBody"></div>
     </aside>
 
     <!-- Right Product Inspector -->
@@ -2779,6 +2797,15 @@
 
         <div>
           <div class="insp-section-head">
+            <span class="insp-section-title">Mínimo de stock bajo</span>
+            <span class="insp-section-meta">Alerta por debajo de</span>
+          </div>
+          <div class="ch-row" style="margin-bottom:14px;">
+            <input type="number" min="0" id="inspMinStock" value="${p.minStock != null ? p.minStock : (readUbiMin())}" style="background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:7px;padding:6px 8px;width:90px;font-size:12px;" />
+            <span class="muted">unidades · alerta cuando quede esto o menos</span>
+          </div>
+
+          <div class="insp-section-head">
             <span class="insp-section-title">Canales de venta</span>
             <span class="insp-section-meta">${p.channels.length} of ${CHANNELS.length}</span>
           </div>
@@ -3231,26 +3258,19 @@
     document.getElementById('toastCloseBtn').onclick = () => document.getElementById('toast').classList.remove('visible');
 
 
-    // === UBI: tema + menú de usuario + canales editables ===
+    function readUbiMin() { try { return JSON.parse(localStorage.getItem("ubi_state_v1") || "{}").globalMinStock ?? 3; } catch(e) { return 3; } }
+    // === UBI: menú de usuario, tema claro/oscuro, canales y mínimo de stock ===
     (function initUbiShell() {
-      let pref = 'light';
-      try { const raw = localStorage.getItem('ubi_state_v1'); if (raw) pref = JSON.parse(raw).theme || 'light'; } catch(e){}
-      function applyTheme(p) {
-        pref = p;
-        const resolved = p === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : p;
-        document.documentElement.setAttribute('data-theme', resolved);
-        document.querySelectorAll('#themeSwitch button').forEach(b => b.classList.toggle('on', b.dataset.themeOpt === p));
-        try {
-          const raw = localStorage.getItem('ubi_state_v1');
-          const data = raw ? JSON.parse(raw) : {};
-          data.theme = p;
-          localStorage.setItem('ubi_state_v1', JSON.stringify(data));
-        } catch(e){}
+      function readUbi() { try { return JSON.parse(localStorage.getItem('ubi_state_v1') || '{}'); } catch(e) { return {}; } }
+      function writeUbi(data) { try { localStorage.setItem('ubi_state_v1', JSON.stringify(data)); } catch(e) {} }
+
+      function applyTheme(mode) {
+        const d = readUbi(); d.theme = mode; writeUbi(d);
+        document.documentElement.setAttribute('data-theme', mode === 'dark' ? 'dark' : 'light');
+        const btn = document.getElementById('themeToggleBtn');
+        if (btn) btn.textContent = mode === 'dark' ? '☀ Modo claro' : '☾ Modo oscuro';
       }
-      applyTheme(pref);
-      document.querySelectorAll('#themeSwitch button').forEach(b => {
-        b.onclick = () => applyTheme(b.dataset.themeOpt);
-      });
+      applyTheme(readUbi().theme || 'light');
 
       const menu = document.getElementById('userMenuPopover');
       document.getElementById('userMenuBtn').onclick = (e) => {
@@ -3260,27 +3280,25 @@
       document.addEventListener('click', (e) => {
         if (!document.getElementById('userMenuWrap').contains(e.target)) menu.style.display = 'none';
       });
+      document.getElementById('themeToggleBtn').onclick = () => {
+        applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      };
 
       const editor = document.getElementById('channelEditor');
       const body = document.getElementById('channelEditorBody');
       function renderChannelEditor() {
-        let all = [];
-        try {
-          const raw = localStorage.getItem('ubi_state_v1');
-          const saved = raw ? JSON.parse(raw).channels : null;
-          all = Array.isArray(saved) && saved.length ? saved : [
-            { id:'local', name:'Tienda física', color:'#171717', active:true },
-            { id:'instagram', name:'Instagram', color:'#e1306c', active:true },
-            { id:'whatsapp', name:'WhatsApp', color:'#25d366', active:true }
-          ];
-        } catch(e){}
-        body.innerHTML = '<h4>Canales activos</h4>' + all.map((c, i) =>
+        const d = readUbi();
+        const all = Array.isArray(d.channels) && d.channels.length ? d.channels : [
+          { id:'local', name:'Tienda física', color:'#171717', active:true },
+          { id:'instagram', name:'Instagram', color:'#e1306c', active:true },
+          { id:'whatsapp', name:'WhatsApp', color:'#25d366', active:true }
+        ];
+        body.innerHTML = '<h4>Canales de venta</h4>' + all.map((c, i) =>
           '<div class="ch-row"><input type="checkbox" data-ch="' + i + '" ' + (c.active ? 'checked' : '') + ' />' +
           '<input type="color" data-ch="' + i + '" value="' + c.color + '" />' +
           '<input type="text" data-ch="' + i + '" value="' + c.name.replace(/"/g,'&quot;') + '" />' +
           '<button type="button" class="page-arrow" data-del="' + i + '">✕</button></div>'
-        ).join('') + '<button type="button" class="btn btn-secondary" id="addChannelBtn" style="margin-top:8px;">+ Añadir canal</button>' +
-          '<p style="font-size:11px;color:var(--text-muted);margin:8px 0 0;">Los cambios se guardan al instante y aparecen en el panel lateral.</p>';
+        ).join('') + '<button type="button" class="btn btn-secondary" id="addChannelBtn" style="margin-top:8px;">+ Añadir canal</button>';
 
         body.querySelectorAll('input').forEach(inp => {
           inp.onchange = () => {
@@ -3288,31 +3306,67 @@
             if (inp.type === 'checkbox') all[i].active = inp.checked;
             else if (inp.type === 'color') all[i].color = inp.value;
             else all[i].name = inp.value;
-            persistChannels(all);
+            const d2 = readUbi(); d2.channels = all; writeUbi(d2);
+            CHANNELS = all.filter(c => c.active).map(c => ({ ...c, icon: CHANNEL_ICON }));
             renderSidebar();
           };
         });
         body.querySelectorAll('[data-del]').forEach(btn => {
           btn.onclick = () => {
             all.splice(Number(btn.dataset.del), 1);
-            persistChannels(all);
-            renderChannelEditor();
-            renderSidebar();
+            const d2 = readUbi(); d2.channels = all; writeUbi(d2);
+            CHANNELS = all.filter(c => c.active).map(c => ({ ...c, icon: CHANNEL_ICON }));
+            renderChannelEditor(); renderSidebar();
           };
         });
         document.getElementById('addChannelBtn').onclick = () => {
           all.push({ id:'ch-' + Date.now(), name:'Nuevo canal', color:'#171717', active:true });
-          persistChannels(all);
-          renderChannelEditor();
-          renderSidebar();
+          const d2 = readUbi(); d2.channels = all; writeUbi(d2);
+          CHANNELS = all.filter(c => c.active).map(c => ({ ...c, icon: CHANNEL_ICON }));
+          renderChannelEditor(); renderSidebar();
         };
       }
       document.getElementById('editChannelsBtn').onclick = () => {
-        menu.style.display = 'none';
-        renderChannelEditor();
-        editor.classList.remove('hidden');
+        menu.style.display = 'none'; renderChannelEditor(); editor.classList.remove('hidden');
       };
       document.getElementById('closeChannelEditor').onclick = () => editor.classList.add('hidden');
+
+      // Mínimo de stock: global y por producto, compartido con la app principal
+      const msDrawer = document.getElementById('minStockDrawer');
+      const msBody = document.getElementById('minStockBody');
+      function renderMinStock() {
+        const d = readUbi();
+        const globalMin = d.globalMinStock ?? 3;
+        const prods = Array.isArray(d.products) ? d.products : [];
+        msBody.innerHTML =
+          '<h4>Mínimo global</h4>' +
+          '<p style="font-size:11px;color:var(--text-muted);margin:0 0 6px;">Se aplica a todos los productos que no tengan un mínimo propio.</p>' +
+          '<div class="ch-row"><input class="input" type="number" min="0" id="globalMinInput" value="' + globalMin + '" style="max-width:100px;" />' +
+          '<span style="font-size:12px;color:var(--text-muted)">unidades</span></div>' +
+          '<h4 style="margin-top:14px;">Por producto</h4>' +
+          (prods.length ? prods.map((pr, i) =>
+            '<div class="ch-row"><span style="flex:1;font-size:12px;">' + pr.name.replace(/</g,'&lt;') + '</span>' +
+            '<input class="input" type="number" min="0" data-minprod="' + i + '" value="' + (pr.minStock ?? globalMin) + '" style="max-width:80px;" /></div>'
+          ).join('') : '<p style="font-size:12px;color:var(--text-muted)">No hay productos registrados.</p>');
+
+        document.getElementById('globalMinInput').onchange = (e) => {
+          const v = Math.max(0, parseInt(e.target.value || '0', 10));
+          const d2 = readUbi(); d2.globalMinStock = v; writeUbi(d2);
+          renderMinStock();
+        };
+        msBody.querySelectorAll('[data-minprod]').forEach(inp => {
+          inp.onchange = () => {
+            const i = Number(inp.dataset.minprod);
+            const v = Math.max(0, parseInt(inp.value || '0', 10));
+            const d2 = readUbi();
+            if (d2.products && d2.products[i]) { d2.products[i].minStock = v; writeUbi(d2); }
+          };
+        });
+      }
+      document.getElementById('editMinStockBtn').onclick = () => {
+        menu.style.display = 'none'; renderMinStock(); msDrawer.classList.remove('hidden');
+      };
+      document.getElementById('closeMinStock').onclick = () => msDrawer.classList.add('hidden');
     })();
 
     // Initial Render
