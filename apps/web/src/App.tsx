@@ -70,10 +70,11 @@ function seed(): State {
       { id: uid(), label: 'M · Azul', talla: 'M', color: 'Azul', stock: 4 },
       { id: uid(), label: 'M · Negro', talla: 'M', color: 'Negro', stock: 0 },
     ],
+    imageUrl: '/products/camisa.jpg',
   };
   const gorra: Product = {
     id: uid(), spu: makeSpu(), name: 'Gorra', category: 'Accesorios', price: 12, cost: 6, stock: 10, minStock: 2,
-    variants: [], active: true, createdAt: new Date().toISOString(),
+    variants: [], active: true, createdAt: new Date().toISOString(), imageUrl: '/products/gorra.jpg',
   };
   return {
     storeName: 'JACOB&CO', user: 'Derek', userEmail: 'derek@usebestwebsite.com',
@@ -115,7 +116,7 @@ type View = 'dashboard' | 'vender' | 'productos' | 'movimientos' | 'ajustes';
 
 export default function App() {
   const [state, setState] = useState<State>(load);
-  const [view, setView] = useState<View>('dashboard');
+  const [view, setView] = useState<View>(new URLSearchParams(window.location.search).get('camera') === '1' ? 'vender' : 'dashboard');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -124,6 +125,7 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', resolveTheme(state.theme));
   }, [state.theme]);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const autoCamera = new URLSearchParams(window.location.search).get('camera') === '1';
 
   const pending = state.sales.filter((s) => !s.synced).length + state.movements.filter((m) => !m.synced).length;
   const flash = (msg: string) => { setNotice(msg); setError(''); };
@@ -188,7 +190,7 @@ export default function App() {
         {notice && <p className="ok">{notice}</p>}
 
         {view === 'dashboard' && <Dashboard state={state} go={setView} />}
-        {view === 'vender' && <Vender state={state} setState={setState} flash={flash} fail={fail} />}
+        {view === 'vender' && <Vender state={state} setState={setState} flash={flash} fail={fail} autoOpenCamera={autoCamera} />}
         {view === 'productos' && <Productos state={state} setState={setState} flash={flash} fail={fail} />}
         {view === 'movimientos' && <Movimientos state={state} />}
         {view === 'ajustes' && (
@@ -326,9 +328,9 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function Vender({ state, setState, flash, fail }: {
+function Vender({ state, setState, flash, fail, autoOpenCamera }: {
   state: State; setState: React.Dispatch<React.SetStateAction<State>>;
-  flash: (m: string) => void; fail: (m: string) => void;
+  flash: (m: string) => void; fail: (m: string) => void; autoOpenCamera?: boolean;
 }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('Todas');
@@ -418,6 +420,8 @@ function Vender({ state, setState, flash, fail }: {
   };
 
   const closeSuggestions = () => { setSuggestions(null); setCapturedFrame(null); };
+
+  useEffect(() => { if (autoOpenCamera) void openCamera(); }, [autoOpenCamera]);
 
   const cartDetailed = cart.map((l) => {
     const p = state.products.find((x) => x.id === l.productId)!;

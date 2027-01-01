@@ -1607,6 +1607,18 @@
       .product-grid { grid-template-columns: 1fr; }
     }
   
+
+    /* UBI: contrastes corregidos en claro/oscuro */
+    .seg-btn.active, .btn-primary, .btn.btn-primary { background: var(--text-primary) !important; color: var(--bg-app) !important; border-color: var(--text-primary) !important; }
+    .btn-secondary, .btn.btn-secondary { background: var(--bg-surface) !important; color: var(--text-primary) !important; border-color: var(--border-strong) !important; }
+    .card-check.checked, .row-check.checked { background: var(--text-primary) !important; border-color: var(--text-primary) !important; }
+    .card-check.checked svg, .row-check.checked svg { color: var(--bg-app) !important; display: block !important; }
+    .p-card.selected, .p-row.active-inspect, table.p-table tr.p-row.active-inspect { background: var(--blue-soft) !important; border-color: var(--text-primary) !important; }
+    .filter-btn.has-value { color: var(--text-primary) !important; border-color: var(--border-strong) !important; }
+    .status-seg .active, .status-seg-thumb { color: var(--text-primary) !important; }
+    .variant-bar-fill { background: var(--text-primary) !important; }
+    .variant-row .variant-bar-fill[style*="var(--red)"], .variant-row .variant-bar-fill[style*="var(--amber)"] { filter: saturate(.7); }
+  
   </style>
 </head>
 <body>
@@ -1681,7 +1693,7 @@
           <button type="button" class="pop-item" id="themeToggleBtn">☀ Modo claro</button>
           <button type="button" class="pop-item" id="editChannelsBtn">✎ Canales de venta</button>
           <button type="button" class="pop-item" id="editMinStockBtn">⚠ Mínimo de stock</button>
-          <a href="/" class="pop-item" style="display:block;text-decoration:none;color:inherit">📷 Caja con cámara</a>
+          <a href="/?camera=1" class="pop-item" style="display:block;text-decoration:none;color:inherit">📷 Caja con cámara</a>
         </div>
       </div>
     </aside>
@@ -1716,7 +1728,7 @@
             </svg>
             <span>Nuevo producto</span>
           </button>
-          <a class="btn btn-secondary" href="/" title="Abrir cámara y cobrar">📷 Caja</a>
+          <a class="btn btn-secondary" href="/?camera=1" title="Abrir cámara y cobrar">📷 Caja</a>
           <button class="btn btn-icon" id="toggleInspectorBtn" title="Toggle inspector" aria-label="Toggle inspector">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="3"/>
@@ -2186,7 +2198,7 @@
         </svg>`
       };
       const prod = (typeof state !== 'undefined' && state.products) ? state.products.find(x => x.id === id) : null;
-      if (prod && prod.imageUrl) return '<img src="' + prod.imageUrl + '" alt="" style="width:100%;height:100%;object-fit:cover;" />';
+      if (prod) return '<img src="' + (prod.imageUrl || '/products/camisa.jpg') + '" alt="" style="width:100%;height:100%;object-fit:cover;" />';
       return art[id] || null;
     }
 
@@ -2216,16 +2228,16 @@
               channels: ['online'],
               dailySales: [0,0,0,0,0,0,0],
               activity: [],
-              imageUrl: p.imageUrl || null
+              imageUrl: p.imageUrl || ({ 'Camisa':'/products/camisa.jpg', 'Gorra':'/products/gorra.jpg', 'Taza':'/products/taza.jpg', 'Silla':'/products/silla.jpg', 'Lámpara':'/products/lampara.jpg', 'Perfume':'/products/perfume.jpg' }[p.name] || '/products/camisa.jpg')
             }));
           }
         }
       } catch (e) { /* sin datos: usa ejemplo */ }
       return [
         { id:'ubi-camisa', name:'Camisa', sku:'UBI-A7K3M', collection:'Ropa', status:'Active', isNew:false, price:18, sold30:12, updated:'Hoy', colors:['Azul','Negro'],
-          variants:[{label:'L · Azul',stock:5},{label:'L · Negro',stock:3},{label:'M · Azul',stock:4},{label:'M · Negro',stock:0}], channels:['online'], dailySales:[1,0,2,1,3,2,3], activity:[{text:'Entrada de 6 unidades',date:'Hoy'}] },
+          variants:[{label:'L · Azul',stock:5},{label:'L · Negro',stock:3},{label:'M · Azul',stock:4},{label:'M · Negro',stock:0}], channels:['local','instagram'], dailySales:[1,0,2,1,3,2,3], activity:[{text:'Entrada de 6 unidades',date:'Hoy'}], imageUrl:'/products/camisa.jpg' },
         { id:'ubi-gorra', name:'Gorra', sku:'UBI-C4P9T', collection:'Accesorios', status:'Active', isNew:false, price:12, sold30:8, updated:'Hoy', colors:['Negro'],
-          variants:[{label:'Única',stock:10}], channels:['online'], dailySales:[0,1,1,2,1,1,2], activity:[{text:'Entrada de 10 unidades',date:'Hoy'}] }
+          variants:[{label:'Única',stock:10}], channels:['local','whatsapp'], dailySales:[0,1,1,2,1,1,2], activity:[{text:'Entrada de 10 unidades',date:'Hoy'}], imageUrl:'/products/gorra.jpg' }
       ];
     }
     const INITIAL_PRODUCTS = loadUbiProducts();
