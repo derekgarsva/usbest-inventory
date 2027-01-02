@@ -115,6 +115,14 @@ const linePrice = (p: Product, variantId?: string) => {
 type View = 'dashboard' | 'vender' | 'productos' | 'movimientos' | 'ajustes';
 
 export default function App() {
+  // El componente unificado (móvil y escritorio) vive en /desktop.html.
+  // Este panel solo se usa para la caja con cámara en /caja.
+  useEffect(() => {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path !== '/caja' && path !== '/caja/' && !window.location.search.includes('camera=1')) {
+      window.location.replace('/desktop.html');
+    }
+  }, []);
   const [state, setState] = useState<State>(load);
   const [view, setView] = useState<View>(new URLSearchParams(window.location.search).get('camera') === '1' ? 'vender' : 'dashboard');
   const [error, setError] = useState('');
